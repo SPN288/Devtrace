@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "DevTrace",
+  "version": "0.1.0",
+  "description": "Frontend API debugging and documentation tool",
+  "devtools_page": "devtools.html",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {
+    "default_title": "DevTrace"
+  }
+}
