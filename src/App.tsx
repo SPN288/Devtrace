@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./styles.css";
 
 import type { ApiRequest } from "./types/api";
@@ -6,7 +6,7 @@ import { startNetworkCapture } from "./networkCollector";
 import { getGroupedRequests } from "./utils/apiGrouper";
 import { buildRequestCopyText, generateCurlCommand } from "./utils/curlGenerator";
 import { generateApiDocumentation } from "./utils/documentationGenerator";
-import { createPostmanCollection, downloadJsonFile } from "./utils/postmanExporter";
+import { createPostmanCollection, downloadJsonFile, downloadTextFile } from "./utils/postmanExporter";
 import { createPostmanEnvironment } from "./utils/postmanEnvironment";
 import {
   formatJsonValue,
@@ -21,6 +21,12 @@ const DETAIL_TABS = ["Overview", "Headers", "Request", "Response", "Auth"] as co
 type DetailTab = (typeof DETAIL_TABS)[number];
 type ViewMode = "list" | "group";
 
+function removeSensitiveHeaders(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !isSensitiveHeader(name)),
+  );
+}
+
 function App() {
   const [requests, setRequests] = useState<ApiRequest[]>([]);
   const [selectedRequest, setSelectedRequest] = useState<ApiRequest | null>(null);
@@ -30,6 +36,11 @@ function App() {
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [activeTab, setActiveTab] = useState<DetailTab>("Overview");
   const [showSensitiveValues, setShowSensitiveValues] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(true);
+  const [captureLimit, setCaptureLimit] = useState(500);
+  const [replayStatus, setReplayStatus] = useState("");
+  const isCapturingRef = useRef(true);
+  const captureLimitRef = useRef(500);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportSettings, setExportSettings] = useState({
     groupByApi: true,
@@ -43,9 +54,38 @@ function App() {
 
   useEffect(() => {
     startNetworkCapture((request) => {
-      setRequests((previous) => [...previous, request]);
+      if (!isCapturingRef.current) {
+        return;
+      }
+      setRequests((previous) => {
+        const next = [...previous, request];
+        return next.length > captureLimitRef.current
+          ? next.slice(next.length - captureLimitRef.current)
+          : next;
+      });
     });
   }, []);
+
+  useEffect(() => {
+    isCapturingRef.current = isCapturing;
+  }, [isCapturing]);
+
+  useEffect(() => {
+    captureLimitRef.current = captureLimit;
+  }, [captureLimit]);
+
+  useEffect(() => {
+    chrome.storage.local.get(["devtrace.requests"], (stored) => {
+      const restored = stored["devtrace.requests"];
+      if (Array.isArray(restored)) {
+        setRequests(restored as ApiRequest[]);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    chrome.storage.local.set({ "devtrace.requests": requests });
+  }, [requests]);
 
   const filteredRequests = useMemo(() => {
     const trimmedQuery = searchQuery.trim().toLowerCase();
@@ -165,6 +205,25 @@ function App() {
     }
   }
 
+  async function replayRequest(request: ApiRequest) {
+    setReplayStatus("Sending request...");
+
+    try {
+      const response = await fetch(request.url, {
+        method: request.method,
+        headers: showSensitiveValues ? request.requestHeaders : removeSensitiveHeaders(request.requestHeaders),
+        body: ["GET", "HEAD"].includes(request.method.toUpperCase())
+          ? undefined
+          : request.requestBody,
+        credentials: "include",
+      });
+      const body = await response.text();
+      setReplayStatus(`${response.status} ${response.statusText}${body ? ` - ${body.length} bytes` : ""}`);
+    } catch (error) {
+      setReplayStatus(error instanceof Error ? error.message : "Replay failed");
+    }
+  }
+
   function handleDownloadCollection() {
     const selected = getSelectedRequests();
     if (selected.length === 0) {
@@ -177,6 +236,9 @@ function App() {
       replaceHostWithBaseUrl: exportSettings.replaceHostWithBaseUrl,
       useTokenVariable: exportSettings.useTokenVariable,
       includeSensitiveValues: exportSettings.includeAuthorization || exportSettings.includeCookies || exportSettings.includeApiKeys,
+      includeAuthorization: exportSettings.includeAuthorization,
+      includeCookies: exportSettings.includeCookies,
+      includeApiKeys: exportSettings.includeApiKeys,
       groupNameResolver: (request) => request.method + " " + request.url,
     });
 
@@ -202,7 +264,7 @@ function App() {
     }
 
     const markdown = generateApiDocumentation(selected);
-    downloadJsonFile({ markdown }, "devtrace-api-documentation.json");
+    downloadTextFile(markdown, "devtrace-api-documentation.md");
   }
 
   return (
@@ -214,7 +276,9 @@ function App() {
         </div>
 
         <div className="header-actions">
-          <button className="recording">● Recording</button>
+          <button className={isCapturing ? "recording" : ""} onClick={() => setIsCapturing((previous) => !previous)}>
+            {isCapturing ? "● Pause" : "■ Resume"}
+          </button>
           <button onClick={() => setExportOpen(true)}>Export</button>
           <button onClick={selectAllFiltered}>
             {filteredRequests.length > 0 && filteredRequests.every((request) => selectedRequests.has(request.id)) ? "Deselect All" : "Select All"}
@@ -250,6 +314,16 @@ function App() {
         </button>
 
         <button onClick={clearAll}>Clear</button>
+
+        <select
+          aria-label="Capture limit"
+          value={captureLimit}
+          onChange={(event) => setCaptureLimit(Number(event.target.value))}
+        >
+          <option value={100}>Last 100</option>
+          <option value={500}>Last 500</option>
+          <option value={1000}>Last 1000</option>
+        </select>
       </div>
 
       <main className="content">
@@ -351,8 +425,10 @@ function App() {
                   <button onClick={() => copyText(generateCurlCommand(selectedRequest, { includeSensitiveData: showSensitiveValues }))}>Copy cURL</button>
                   <button onClick={() => copyText(buildRequestCopyText(selectedRequest, showSensitiveValues))}>Copy Request</button>
                   <button onClick={() => copyText(selectedRequest.responseBody ?? "")}>Copy Response</button>
+                  <button onClick={() => replayRequest(selectedRequest)}>Replay</button>
                 </div>
               </div>
+              {replayStatus && <div className="replay-status" role="status">{replayStatus}</div>}
 
               <div className="tabs" role="tablist">
                 {DETAIL_TABS.map((tab) => (

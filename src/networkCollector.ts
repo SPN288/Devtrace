@@ -3,6 +3,7 @@ import type { ApiRequest } from "./types/api";
 type DevToolsRequest =
   chrome.devtools.network.Request & {
     _resourceType?: string;
+    resourceType?: string;
   };
 
 export function startNetworkCapture(
@@ -15,9 +16,10 @@ export function startNetworkCapture(
       const request = entry.request;
       const response = entry.response;
 
-      const resourceType = (
-        entry as DevToolsRequest
-      )._resourceType;
+      const resourceType =
+        (entry as DevToolsRequest)._resourceType ??
+        (entry as DevToolsRequest).resourceType ??
+        "xhr";
 
       console.log(
         "DevTrace network request:",
@@ -56,7 +58,17 @@ export function startNetworkCapture(
 
         duration: entry.time,
 
-        resourceType
+        resourceType,
+
+        timings: {
+          blocked: entry.timings?.blocked,
+          dns: entry.timings?.dns,
+          connect: entry.timings?.connect,
+          ssl: entry.timings?.ssl,
+          send: entry.timings?.send,
+          wait: entry.timings?.wait,
+          receive: entry.timings?.receive,
+        },
       };
 
       entry.getContent((content) => {

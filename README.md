@@ -13,6 +13,9 @@ DevTrace is a frontend API debugging panel for Chrome DevTools. It captures XHR 
 - Detect bearer tokens, API keys, and JWT values
 - Decode JWT claims and show issuer, subject, algorithm, issue time, role, and expiration
 - Copy requests and responses, including generated cURL commands
+- Pause and resume capture, with configurable in-memory limits
+- Persist the latest captured requests in Chrome local storage
+- Replay the selected request from the DevTools panel
 - Export selected requests as a Postman collection
 - Export a matching Postman environment
 - Generate API documentation from selected requests
@@ -111,7 +114,14 @@ Select one or more requests and open **Export**. The export dialog supports:
 
 The downloaded collection is `devtrace-postman-collection.json`. When environment export is enabled, the project also downloads `devtrace-postman-environment.json`.
 
-To generate API documentation, select requests and choose **Generate docs**. The current implementation downloads `devtrace-api-documentation.json`; the generated Markdown is available in the JSON object's `markdown` field.
+To generate API documentation, select requests and choose **Generate docs**. The downloaded file is `devtrace-api-documentation.md`.
+
+### Capture Controls and Replay
+
+- Use **Pause** or **Resume** to control capture.
+- Choose a capture limit of 100, 500, or 1000 requests.
+- Captured requests are restored from Chrome local storage when the panel opens.
+- Select a request and choose **Replay** to resend it. Sensitive headers are omitted unless **Show sensitive** is enabled.
 
 ## Project Structure
 
@@ -138,6 +148,7 @@ vite.config.ts             Vite build and multi-page configuration
 | `npm run build` | Run the TypeScript build and create `dist/` |
 | `npm run lint` | Run ESLint |
 | `npm run preview` | Preview the production build |
+| `npm run test` | Run focused Vitest unit tests |
 
 ## Security
 

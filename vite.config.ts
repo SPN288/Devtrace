@@ -10,8 +10,8 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        index: resolve(__dirname, "index.html"),
-        devtools: resolve(__dirname, "devtools.html")
+        index: resolve(import.meta.dirname, "index.html"),
+        devtools: resolve(import.meta.dirname, "devtools.html")
       }
     }
   }

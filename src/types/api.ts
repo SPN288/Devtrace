@@ -17,4 +17,14 @@ export interface ApiRequest {
   duration?: number;
 
   resourceType?: string;
+
+  timings?: {
+    blocked?: number;
+    dns?: number;
+    connect?: number;
+    ssl?: number;
+    send?: number;
+    wait?: number;
+    receive?: number;
+  };
 }

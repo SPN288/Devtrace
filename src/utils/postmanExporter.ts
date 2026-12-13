@@ -11,6 +11,9 @@ export interface PostmanExportOptions {
   replaceHostWithBaseUrl?: boolean;
   useTokenVariable?: boolean;
   includeSensitiveValues?: boolean;
+  includeAuthorization?: boolean;
+  includeCookies?: boolean;
+  includeApiKeys?: boolean;
   groupNameResolver?: (request: ApiRequest) => string;
 }
 
@@ -39,10 +42,14 @@ export function createPostmanCollection(
 
   const items: PostmanItem[] = Object.values(groupedRequests).flatMap((group) =>
     group.map((api) => {
-      const headers: PostmanHeader[] = Object.entries(api.requestHeaders ?? {}).map(([key, value]) => ({
-        key,
-        value,
-      }));
+      const headers: PostmanHeader[] = Object.entries(api.requestHeaders ?? {})
+        .filter(([key]) => shouldIncludeHeader(key, options))
+        .map(([key, value]) => ({
+          key,
+          value: options.useTokenVariable && key.toLowerCase() === "authorization"
+            ? normalizeAuthorizationValue(value)
+            : value,
+        }));
 
       const url = options.replaceHostWithBaseUrl ? replaceHostWithBaseUrl(api.url) : api.url;
 
@@ -109,6 +116,24 @@ function replaceHostWithBaseUrl(url: string): string {
   }
 }
 
+function shouldIncludeHeader(name: string, options: PostmanExportOptions): boolean {
+  const normalized = name.toLowerCase();
+  if (normalized === "authorization" || normalized === "proxy-authorization") {
+    return options.includeAuthorization === true || options.includeSensitiveValues === true;
+  }
+  if (normalized === "cookie" || normalized === "set-cookie") {
+    return options.includeCookies === true || options.includeSensitiveValues === true;
+  }
+  if (normalized.includes("api-key") || normalized.includes("apikey") || normalized.includes("x-auth-token") || normalized.includes("x-access-token")) {
+    return options.includeApiKeys === true || options.includeSensitiveValues === true;
+  }
+  return true;
+}
+
+function normalizeAuthorizationValue(value: string): string {
+  return /^bearer\s+/i.test(value.trim()) ? "Bearer {{token}}" : value;
+}
+
 export function downloadPostmanCollection(collection: PostmanCollection) {
   downloadJsonFile(collection, "devtrace-postman-collection.json");
 }
@@ -123,5 +148,16 @@ export function downloadJsonFile(payload: object, filename: string) {
   anchor.download = filename;
   anchor.click();
 
+  URL.revokeObjectURL(url);
+}
+
+export function downloadTextFile(value: string, filename: string) {
+  const blob = new Blob([value], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
   URL.revokeObjectURL(url);
 }
